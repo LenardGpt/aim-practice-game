@@ -1,0 +1,595 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>Aim Practice — Shoot the Bots</title>
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<style>
+  :root{
+    --bg:#071223;
+    --panel:#0b1220;
+    --accent:#e11d48;
+    --accent-2:#06b6d4;
+    --muted:#9aa8bd;
+    --glass: rgba(255,255,255,0.04);
+  }
+  *{box-sizing:border-box}
+  html,body{height:100%}
+  body{
+    margin:0; font-family:Inter,ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto;
+    background: linear-gradient(180deg,#041022 0%, #061428 100%);
+    color:#e8f0fb; display:flex;align-items:center;justify-content:center;padding:18px;
+  }
+
+  .wrap{
+    width:100%; max-width:1100px; height:80vh; min-height:520px;
+    background: linear-gradient(180deg, rgba(6,18,35,0.9) 0%, rgba(4,10,20,0.9) 100%);
+    border-radius:14px; box-shadow: 0 12px 40px rgba(2,6,23,0.7);
+    position:relative; overflow:hidden; display:flex; gap:12px;
+    padding:14px;
+  }
+
+  /* left: game canvas */
+  .left{
+    flex:1; background: linear-gradient(180deg,#051427,#031020); border-radius:10px; position:relative; overflow:hidden;
+    display:flex; flex-direction:column;
+  }
+  canvas{flex:1; width:100%; height:100%; display:block; background: linear-gradient(180deg, rgba(255,255,255,0.01), transparent); border-radius:8px;}
+
+  /* crosshair (dom overlay) */
+  .cross{
+    position:absolute; width:48px;height:48px; pointer-events:none; z-index:50; transform:translate(-50%,-50%);
+    display:flex;align-items:center;justify-content:center;
+  }
+  .cross .ring{ width:38px;height:38px;border-radius:50%;border:3px solid rgba(225,29,72,0.9); box-shadow:0 0 18px rgba(225,29,72,0.12); mix-blend-mode:screen;}
+  .muzzle{position:absolute;width:10px;height:10px;border-radius:50%;background:var(--accent); transform:translate(-50%,-50%); pointer-events:none; z-index:60;}
+
+  /* right: HUD and controls */
+  .right{
+    width:320px; min-width:260px; display:flex; flex-direction:column; gap:12px;
+  }
+  .panel{
+    background:var(--glass); padding:12px; border-radius:10px; backdrop-filter: blur(6px); box-shadow: inset 0 1px 0 rgba(255,255,255,0.02);
+  }
+  .title{display:flex;align-items:center;gap:8px}
+  .title h2{margin:0;font-size:18px}
+  .stat-grid{display:grid;grid-template-columns:repeat(2,1fr);gap:8px;margin-top:8px}
+  .stat{background:rgba(255,255,255,0.02);padding:8px;border-radius:8px;font-size:14px}
+  .big{font-size:22px;font-weight:700;color:#fff}
+  .controls{display:flex;gap:8px;margin-top:8px;flex-wrap:wrap}
+  .btn{background:var(--accent);border:0;padding:8px 12px;border-radius:8px;color:white;font-weight:700;cursor:pointer}
+  .btn.secondary{background:transparent;border:1px solid rgba(255,255,255,0.06); color:var(--muted)}
+  .select{width:100%;padding:8px;border-radius:8px;border:1px solid rgba(255,255,255,0.04);background:transparent;color:var(--muted)}
+  .range{width:100%}
+  .footer{font-size:12px;color:var(--muted);text-align:center;margin-top:auto;padding-top:6px}
+
+  @media (max-width:900px){
+    .wrap{flex-direction:column;height:90vh}
+    .right{width:100%;min-width:0;order:2}
+    .left{order:1;height:62vh}
+  }
+</style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="left">
+      <canvas id="game"></canvas>
+      <div id="cross" class="cross" style="left:50%;top:50%"><div class="ring"></div></div>
+      <div id="muzzle" class="muzzle" style="left:-20px;top:-20px"></div>
+    </div>
+
+    <div class="right">
+      <div class="panel title">
+        <div style="width:44px;height:44px;border-radius:10px;background:linear-gradient(180deg,var(--accent),#b91c3a);display:flex;align-items:center;justify-content:center;font-weight:800">AP</div>
+        <div>
+          <h2>Aim Practice</h2>
+          <div style="font-size:13px;color:var(--muted)">Click to shoot • Move mouse to aim • WASD to strafe</div>
+        </div>
+      </div>
+
+      <div class="panel">
+        <div style="display:flex;justify-content:space-between;align-items:center">
+          <div>
+            <div style="font-size:13px;color:var(--muted)">Score</div>
+            <div id="score" class="big">0</div>
+          </div>
+          <div style="text-align:right">
+            <div style="font-size:13px;color:var(--muted)">Lives</div>
+            <div id="lives" class="big">5</div>
+          </div>
+        </div>
+
+        <div class="stat-grid" style="margin-top:12px">
+          <div class="stat"><div style="font-size:12px;color:var(--muted)">Accuracy</div><div id="accuracy">0%</div></div>
+          <div class="stat"><div style="font-size:12px;color:var(--muted)">Combo</div><div id="combo">0</div></div>
+          <div class="stat"><div style="font-size:12px;color:var(--muted)">Bots alive</div><div id="botsAlive">0</div></div>
+          <div class="stat"><div style="font-size:12px;color:var(--muted)">Time</div><div id="timer">∞</div></div>
+        </div>
+
+        <div class="controls" style="margin-top:12px">
+          <button id="startBtn" class="btn">Start</button>
+          <button id="resetBtn" class="btn secondary">Reset</button>
+          <select id="preset" class="select">
+            <option value="easy">Easy (fewer slow bots)</option>
+            <option value="med">Medium</option>
+            <option value="hard">Hard (more, faster bots)</option>
+          </select>
+        </div>
+
+        <div style="margin-top:10px">
+          <label style="font-size:13px;color:var(--muted)">Bot count</label>
+          <input id="botCount" class="range" type="range" min="1" max="20" value="6">
+        </div>
+
+        <div style="margin-top:8px">
+          <label style="font-size:13px;color:var(--muted)">Bot speed</label>
+          <input id="botSpeed" class="range" type="range" min="30" max="250" value="90">
+        </div>
+      </div>
+
+      <div class="panel">
+        <div style="font-size:13px;color:var(--muted)">Tips</div>
+        <ul style="margin:8px 0 0 18px;color:var(--muted)">
+          <li>Click to shoot — bullets travel (practice lead & timing)</li>
+          <li>Use WASD to move your player avatar to avoid bots</li>
+          <li>Higher combo = faster spawn of bonus bots</li>
+        </ul>
+      </div>
+
+      <div class="panel footer">Made for practice • Non-violent abstract bots — tweak the code as you like</div>
+    </div>
+  </div>
+
+<script>
+/* Aim Practice Game — Single-file
+   - Canvas based rendering
+   - Moving bots with simple AI
+   - Bullets travel; serverless client-only prototype
+*/
+
+// --- Setup canvas + helpers
+const canvas = document.getElementById('game');
+const ctx = canvas.getContext('2d', { alpha: true });
+let W = 800, H = 600;
+function resizeCanvas(){
+  const rect = canvas.getBoundingClientRect();
+  W = canvas.width = rect.width * devicePixelRatio;
+  H = canvas.height = rect.height * devicePixelRatio;
+  ctx.setTransform(devicePixelRatio,0,0,devicePixelRatio,0,0);
+}
+window.addEventListener('resize', resizeCanvas);
+resizeCanvas();
+
+// UI elements
+const crossEl = document.getElementById('cross');
+const muzzleEl = document.getElementById('muzzle');
+const scoreEl = document.getElementById('score');
+const livesEl = document.getElementById('lives');
+const accuracyEl = document.getElementById('accuracy');
+const comboEl = document.getElementById('combo');
+const botsAliveEl = document.getElementById('botsAlive');
+const timerEl = document.getElementById('timer');
+const startBtn = document.getElementById('startBtn');
+const resetBtn = document.getElementById('resetBtn');
+const preset = document.getElementById('preset');
+const botCountInput = document.getElementById('botCount');
+const botSpeedInput = document.getElementById('botSpeed');
+
+// Game state
+let running = false;
+let score = 0, shots = 0, hits = 0, combo = 0, lives = 5;
+let bullets = []; // {x,y,vx,vy}
+let bots = []; // {id,x,y,r,speed,angle,hp,color,behavior,lastDirChange}
+let player = { x: 200, y: 200, w:18, h:18, speed: 160 };
+let mouse = { x: 0, y: 0 };
+let lastTime = performance.now();
+let spawnTimer = 0;
+let totalTime = 0;
+let maxBots = parseInt(botCountInput.value,10);
+let botBaseSpeed = parseFloat(botSpeedInput.value);
+let botIdCounter = 0;
+
+// Config presets
+function applyPreset(p){
+  if(p === 'easy'){ botCountInput.value = 5; botSpeedInput.value = 70; player.speed = 160; lives = 6; }
+  else if(p === 'med'){ botCountInput.value = 8; botSpeedInput.value = 110; player.speed = 170; lives = 5; }
+  else if(p === 'hard'){ botCountInput.value = 12; botSpeedInput.value = 160; player.speed = 190; lives = 4; }
+  maxBots = parseInt(botCountInput.value,10);
+  botBaseSpeed = parseFloat(botSpeedInput.value);
+  updateUI();
+}
+applyPreset('med'); // default
+
+// helper random
+function rnd(min,max){ return Math.random()*(max-min)+min; }
+function randInt(min,max){ return Math.floor(rnd(min,max+1)); }
+
+// spawn bot
+function spawnBot(extra = {}) {
+  const margin = 30;
+  let x = rnd(margin, canvas.getBoundingClientRect().width - margin);
+  let y = rnd(margin, canvas.getBoundingClientRect().height - margin);
+  // try to avoid spawning on top of player
+  if(Math.hypot(x-player.x, y-player.y) < 120){
+    x = player.x + (Math.random()>0.5?120:-120);
+    y = player.y + (Math.random()>0.5?120:-120);
+  }
+  const r = rnd(14, 28);
+  const speed = botBaseSpeed * rnd(0.8, 1.3);
+  const color = `hsl(${randInt(0,360)}, 70%, ${randInt(45,60)}%)`;
+  const bot = {
+    id: ++botIdCounter,
+    x, y, r, speed, angle: rnd(0, Math.PI*2),
+    hp: 1, color,
+    lastDirChange: performance.now(), behavior: (Math.random()<0.2?'agro':'roam')
+  };
+  bots.push(bot);
+}
+
+// spawn initial bots
+function ensureBots(){
+  maxBots = parseInt(botCountInput.value,10);
+  while(bots.length < maxBots){
+    spawnBot();
+  }
+}
+
+// -- input handling
+canvas.addEventListener('mousemove', (e)=>{
+  const rect = canvas.getBoundingClientRect();
+  mouse.x = e.clientX - rect.left;
+  mouse.y = e.clientY - rect.top;
+  crossEl.style.left = (e.clientX - rect.left) + 'px';
+  crossEl.style.top = (e.clientY - rect.top) + 'px';
+});
+canvas.addEventListener('mouseenter', (e)=> crossEl.style.display = 'flex');
+canvas.addEventListener('mouseleave', (e)=> crossEl.style.display = 'none');
+
+// shooting
+canvas.addEventListener('click', (e)=>{
+  if(!running) return;
+  const rect = canvas.getBoundingClientRect();
+  const sx = player.x;
+  const sy = player.y;
+  const tx = e.clientX - rect.left;
+  const ty = e.clientY - rect.top;
+  // direction
+  const dx = tx - sx, dy = ty - sy;
+  const len = Math.hypot(dx,dy) || 1;
+  const speed = 700;
+  bullets.push({ x: sx, y: sy, vx: dx/len*speed, vy: dy/len*speed, born: performance.now() });
+  // muzzle visual
+  muzzleEl.style.left = tx + 'px'; muzzleEl.style.top = ty + 'px';
+  muzzleEl.style.transform = 'translate(-50%,-50%) scale(1.6)';
+  setTimeout(()=> muzzleEl.style.transform = 'translate(-50%,-50%) scale(1)', 100);
+  shots++;
+  updateUI();
+});
+
+// keyboard movement
+const keys = {};
+document.addEventListener('keydown', e=> keys[e.key.toLowerCase()] = true);
+document.addEventListener('keyup', e=> keys[e.key.toLowerCase()] = false);
+
+// start/reset controls
+startBtn.addEventListener('click', ()=>{
+  if(!running){ startGame(); startBtn.textContent = 'Stop'; }
+  else { stopGame(); startBtn.textContent = 'Start'; }
+});
+resetBtn.addEventListener('click', resetGame);
+preset.addEventListener('change', ()=> applyPreset(preset.value));
+botCountInput.addEventListener('input', ()=> { maxBots = parseInt(botCountInput.value,10); updateUI(); });
+botSpeedInput.addEventListener('input', ()=> { botBaseSpeed = parseFloat(botSpeedInput.value); updateUI(); });
+
+// --- Game lifecycle
+function startGame(){
+  running = true;
+  score = 0; shots = 0; hits = 0; combo = 0; player.speed = player.speed || 160;
+  totalTime = 0;
+  lives = parseInt(livesEl.textContent,10) || lives;
+  bots = [];
+  bullets = [];
+  ensureBots();
+  lastTime = performance.now();
+  tick();
+}
+function stopGame(){
+  running = false;
+}
+function resetGame(){
+  running = false;
+  score = 0; shots = 0; hits = 0; combo = 0; lives = 5;
+  bots = []; bullets = [];
+  applyPreset(preset.value);
+  updateUI();
+  startBtn.textContent = 'Start';
+}
+
+// --- update / AI / physics
+function update(dt){
+  totalTime += dt;
+  // player movement (WASD)
+  let mx=0,my=0;
+  if(keys['w']||keys['arrowup']) my -= 1;
+  if(keys['s']||keys['arrowdown']) my += 1;
+  if(keys['a']||keys['arrowleft']) mx -= 1;
+  if(keys['d']||keys['arrowright']) mx += 1;
+  const mlen = Math.hypot(mx,my) || 1;
+  player.x += (mx/mlen) * player.speed * dt;
+  player.y += (my/mlen) * player.speed * dt;
+  // clamp within canvas rect (in CSS pixels)
+  const vw = canvas.getBoundingClientRect().width, vh = canvas.getBoundingClientRect().height;
+  player.x = Math.max(20, Math.min(player.x, vw - 20));
+  player.y = Math.max(20, Math.min(player.y, vh - 20));
+
+  // update bullets
+  for(let i = bullets.length-1; i>=0; i--){
+    const b = bullets[i];
+    b.x += b.vx * dt;
+    b.y += b.vy * dt;
+    // lifetime limit
+    if(performance.now() - b.born > 2000 || b.x < -50 || b.x > canvas.getBoundingClientRect().width + 50 || b.y < -50 || b.y > canvas.getBoundingClientRect().height + 50){
+      bullets.splice(i,1);
+      continue;
+    }
+    // check collision with bots (simple circle collision)
+    for(let j = bots.length-1; j>=0; j--){
+      const bot = bots[j];
+      const dx = bot.x - b.x, dy = bot.y - b.y;
+      if(Math.hypot(dx,dy) < bot.r){
+        // hit!
+        bullets.splice(i,1);
+        bots.splice(j,1);
+        score += 10;
+        hits++; combo++;
+        // spawn smaller bonus bot on high combo
+        if(combo > 5 && Math.random() < 0.25) {
+          // small fast bot
+          spawnBot();
+          bots[bots.length-1].r = 10;
+          bots[bots.length-1].speed *= 1.4;
+        }
+        updateUI();
+        break;
+      }
+    }
+  }
+
+  // bots AI
+  for(const bot of bots){
+    // change direction occasionally
+    if(performance.now() - bot.lastDirChange > rnd(700,2400)){
+      bot.angle += rnd(-1.2,1.2);
+      bot.lastDirChange = performance.now();
+    }
+
+    // agro behavior: if close to player, move toward player
+    const dx = player.x - bot.x, dy = player.y - bot.y;
+    const dist = Math.hypot(dx,dy);
+    if(bot.behavior === 'agro' || dist < 160){
+      const angToPlayer = Math.atan2(dy, dx);
+      bot.x += Math.cos(angToPlayer) * bot.speed * dt;
+      bot.y += Math.sin(angToPlayer) * bot.speed * dt;
+      // occasionally fire at the player (close-range burst)
+      if(dist < 90 && Math.random() < 0.008){
+        // bot "attack" reduces life if hits player
+        if(Math.random() < 0.6){
+          // player takes damage
+          lives--;
+          combo = 0;
+          if(lives <= 0){ endRound(); return; }
+          updateUI();
+        }
+      }
+    } else {
+      bot.x += Math.cos(bot.angle) * bot.speed * dt;
+      bot.y += Math.sin(bot.angle) * bot.speed * dt;
+    }
+
+    // keep inside bounds
+    if(bot.x < bot.r) { bot.x = bot.r; bot.angle = Math.PI - bot.angle; }
+    if(bot.y < bot.r) { bot.y = bot.r; bot.angle = -bot.angle; }
+    const vw = canvas.getBoundingClientRect().width, vh = canvas.getBoundingClientRect().height;
+    if(bot.x > vw - bot.r) { bot.x = vw - bot.r; bot.angle = Math.PI - bot.angle; }
+    if(bot.y > vh - bot.r) { bot.y = vh - bot.r; bot.angle = -bot.angle; }
+  }
+
+  // spawn logic: keep population near max
+  spawnTimer -= dt*1000;
+  if(bots.length < maxBots && spawnTimer <= 0){
+    spawnBot();
+    spawnTimer = rnd(200, 800); // ms
+  }
+
+  // if player didn't hit recently, reduce combo slowly
+  if(combo > 0 && shots > 0 && hits/shots < 0.25) {
+    combo = Math.max(0, combo - dt*0.5);
+  }
+
+  // cap combos to integer display
+  combo = Math.floor(combo);
+}
+
+// --- drawing
+function draw(){
+  // clear
+  ctx.clearRect(0,0,canvas.width, canvas.height);
+  const vw = canvas.getBoundingClientRect().width, vh = canvas.getBoundingClientRect().height;
+
+  // background subtle grid
+  ctx.save();
+  ctx.globalAlpha = 0.06;
+  ctx.fillStyle = '#ffffff';
+  for(let x=0; x<vw; x+=40){
+    ctx.fillRect(x, 0, 1, vh);
+  }
+  for(let y=0; y<vh; y+=40){
+    ctx.fillRect(0, y, vw, 1);
+  }
+  ctx.restore();
+
+  // draw bots
+  for(const bot of bots){
+    // shadow
+    ctx.beginPath();
+    ctx.ellipse(bot.x+2, bot.y+6, bot.r*0.9, bot.r*0.4, 0, 0, Math.PI*2);
+    ctx.fillStyle = 'rgba(2,6,10,0.35)';
+    ctx.fill();
+
+    // body
+    ctx.beginPath();
+    ctx.arc(bot.x, bot.y, bot.r, 0, Math.PI*2);
+    // inner radial
+    const grad = ctx.createRadialGradient(bot.x-bot.r*0.3, bot.y-bot.r*0.3, bot.r*0.1, bot.x, bot.y, bot.r);
+    grad.addColorStop(0, '#ffffff20');
+    grad.addColorStop(0.1, bot.color);
+    grad.addColorStop(1, '#00000022');
+    ctx.fillStyle = grad;
+    ctx.fill();
+
+    // eyes or marker
+    ctx.beginPath();
+    ctx.fillStyle = '#061223';
+    ctx.arc(bot.x + Math.cos(bot.angle)*bot.r*0.25, bot.y + Math.sin(bot.angle)*bot.r*0.25, Math.max(2, bot.r*0.18), 0, Math.PI*2);
+    ctx.fill();
+  }
+
+  // draw bullets
+  for(const b of bullets){
+    ctx.beginPath();
+    ctx.arc(b.x, b.y, 4, 0, Math.PI*2);
+    ctx.fillStyle = '#ffd89b';
+    ctx.fill();
+    ctx.beginPath();
+    ctx.moveTo(b.x-6, b.y-6);
+    ctx.lineTo(b.x+6, b.y+6);
+    ctx.strokeStyle = 'rgba(255,200,120,0.35)';
+    ctx.stroke();
+  }
+
+  // draw player (simple triangle pointing to mouse)
+  const ang = Math.atan2(mouse.y - player.y, mouse.x - player.x);
+  ctx.save();
+  ctx.translate(player.x, player.y);
+  ctx.rotate(ang);
+  // body
+  ctx.fillStyle = 'rgba(255,255,255,0.06)';
+  ctx.beginPath();
+  ctx.moveTo(14,0);
+  ctx.lineTo(-10,8);
+  ctx.lineTo(-10,-8);
+  ctx.closePath();
+  ctx.fill();
+  // outline
+  ctx.strokeStyle = '#ffffff22';
+  ctx.stroke();
+  ctx.restore();
+
+  // HUD overlay on canvas (optional)
+  ctx.fillStyle = '#ffffff08';
+  ctx.fillRect(8,8,220,36);
+}
+
+// --- main loop
+function tick(now = performance.now()){
+  if(!running) return;
+  const dt = (now - lastTime)/1000;
+  lastTime = now;
+  update(dt);
+  draw();
+  updateUI();
+  requestAnimationFrame(tick);
+}
+
+// update UI text
+function updateUI(){
+  scoreEl.textContent = Math.floor(score);
+  livesEl.textContent = lives;
+  botsAliveEl.textContent = bots.length;
+  const acc = shots > 0 ? Math.round((hits/shots)*100) : 0;
+  accuracyEl.textContent = acc + '%';
+  comboEl.textContent = combo;
+  timerEl.textContent = totalTime < 1 ? '0s' : Math.floor(totalTime) + 's';
+}
+
+// end round / game over
+function endRound(){
+  running = false;
+  startBtn.textContent = 'Start';
+  // show simple overlay using existing right panel (update stats)
+  alert(`Game over — Score: ${score}\nTime: ${Math.floor(totalTime)}s\nAccuracy: ${shots>0?Math.round((hits/shots)*100):0}%`);
+}
+
+// ensure canvas fills left panel area and track player initial pos
+function initLayout(){
+  const leftRect = document.querySelector('.left canvas').getBoundingClientRect();
+  player.x = leftRect.width/2;
+  player.y = leftRect.height/2;
+  resizeCanvas();
+  updateUI();
+}
+initLayout();
+
+// keep player following center after resize
+window.addEventListener('resize', ()=> {
+  initLayout();
+});
+
+// spawn some bots for preview even when not running
+(function previewSpawn(){
+  bots = [];
+  for(let i=0;i<Math.max(3, parseInt(botCountInput.value,10)); i++){
+    spawnBot();
+  }
+  updateUI();
+})();
+
+// allow mobile tap to emulate click
+canvas.addEventListener('touchstart', (ev)=>{
+  ev.preventDefault();
+  const t = ev.touches[0];
+  const rect = canvas.getBoundingClientRect();
+  const fakeEvent = { clientX: t.clientX, clientY: t.clientY };
+  canvas.dispatchEvent(new MouseEvent('click', fakeEvent));
+}, { passive: false });
+
+// update loop when not running to animate preview bots
+let previewLast = performance.now();
+function previewLoop(now){
+  const dt = (now - previewLast)/1000;
+  previewLast = now;
+  if(!running){
+    // gentle bobbing or roaming for preview
+    for(const b of bots){
+      if(performance.now() - b.lastDirChange > rnd(900,2600)){
+        b.angle += rnd(-1.2,1.2); b.lastDirChange = performance.now();
+      }
+      b.x += Math.cos(b.angle) * b.speed * 0.25 * dt;
+      b.y += Math.sin(b.angle) * b.speed * 0.25 * dt;
+      const vw = canvas.getBoundingClientRect().width, vh = canvas.getBoundingClientRect().height;
+      if(b.x < b.r) { b.x = b.r; b.angle = Math.PI - b.angle; }
+      if(b.y < b.r) { b.y = b.r; b.angle = -b.angle; }
+      if(b.x > vw - b.r) { b.x = vw - b.r; b.angle = Math.PI - b.angle; }
+      if(b.y > vh - b.r) { b.y = vh - b.r; b.angle = -b.angle; }
+    }
+    draw();
+  }
+  requestAnimationFrame(previewLoop);
+}
+requestAnimationFrame(previewLoop);
+
+// simple helper to spawn bot from preview or during run
+function spawnBotWithParams() {
+  const extra = {};
+  spawnBot(extra);
+}
+
+// expose some debug console functions
+window._spawnBot = spawnBot;
+window._bots = bots;
+window._bullets = bullets;
+
+</script>
+</body>
+</html>
